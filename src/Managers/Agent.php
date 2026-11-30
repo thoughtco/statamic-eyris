@@ -124,11 +124,8 @@ class Agent
             return;
         }
 
-        $opcacheEnabled = false;
-        try {
-            $opcacheEnabled = opcache_get_status();
-            $opcacheEnabled = $opcacheEnabled['opcache_enabled'];
-        } catch (\Throwable $e) {
+        if (! $this->runningInConsole()) {
+            $settings->put('opcache_enabled', (int) $this->opcacheEnabled());
         }
 
         $payload = [
@@ -147,7 +144,7 @@ class Agent
                 'views_cached' => $this->viewsAreCached(),
             ],
             'php' => [
-                'opcache_enabled' => $opcacheEnabled,
+                'opcache_enabled' => (bool) $settings->get('opcache_enabled', false),
                 'os' => PHP_OS,
                 'version' => PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION.'.'.PHP_RELEASE_VERSION,
             ],
@@ -198,6 +195,42 @@ class Agent
 
         $settings->put('last_environment_update', now()->timestamp);
         $this->saveSettings($settings);
+    }
+
+    /**
+     * Opcache is usually off in the console, whatever the web server uses, so remember what
+     * we see in web requests and report that from the console too.
+     */
+    public function recordOpcacheStatus(): void
+    {
+        if ($this->runningInConsole()) {
+            return;
+        }
+
+        $settings = $this->settings();
+        $recorded = $settings->get('opcache_enabled');
+        $enabled = $this->opcacheEnabled();
+
+        // addon settings are stored as strings, so compare as booleans
+        if ($recorded !== null && (bool) $recorded === $enabled) {
+            return;
+        }
+
+        $this->saveSettings($settings->put('opcache_enabled', (int) $enabled));
+    }
+
+    protected function opcacheEnabled(): bool
+    {
+        try {
+            return (bool) (opcache_get_status(false)['opcache_enabled'] ?? false);
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    protected function runningInConsole(): bool
+    {
+        return app()->runningInConsole();
     }
 
     private function viewsAreCached()
